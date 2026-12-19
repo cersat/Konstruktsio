@@ -72,7 +72,7 @@ static func draw_block(ci: CanvasItem, p: Vector2, size: float, b: Dictionary, s
 			else:
 				ci.draw_arc(p, size * 0.42, 0, TAU, 24, col, 3.0 * k, true)
 			ci.draw_arc(p, size * 0.24, 0, TAU, 20, col, 2.0 * k, true)
-			ci.draw_circle(p, size * 0.1, col.lightened(0.5) if hit or state.get("out", false) else Color(col, 0.5))
+			ci.draw_circle(p, size * 0.1, col.lightened(0.5) if state.get("out", false) else Color(col, 0.5))
 			if hit:
 				ci.draw_circle(p, size * 0.38, Color(col, 0.3))
 		"obstacle":

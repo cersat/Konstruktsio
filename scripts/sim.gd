@@ -28,7 +28,7 @@ func _init(m: MapData) -> void:
 		var b: Dictionary = map.blocks[c]
 		if b.has("src"):
 			out[c] = false
-			prev_ev[c] = b["src"]["inv"]
+			prev_ev[c] = false
 			fired[c] = false
 	_bounds()
 	step()
