@@ -1,0 +1,97 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.8"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        run: |
+          VER=$(grep -E '^config/version=' project.godot | cut -d'"' -f2)
+          IFS=. read -r MA MI PA <<< "$VER"
+          CODE=$((MA * 10000 + MI * 100 + PA))
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          sed -i "s/^version\/code=.*/version\/code=$CODE/" export_presets.cfg
+          echo "Version $VER, code $CODE"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Godot
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-stable
+
+      - name: Download Godot
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          cd ~/godot
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && rm g.zip
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          D=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$D"
+          unzip -joq t.tpz templates/android_release.apk templates/android_debug.apk templates/linux_release.x86_64 templates/linux_debug.x86_64 templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe templates/windows_release_x86_64_console.exe templates/windows_debug_x86_64_console.exe templates/version.txt -d "$D"
+          rm t.tpz
+
+      - name: Android SDK
+        run: |
+          SDK="$ANDROID_HOME"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "build-tools;36.1.0" "platforms;android-36" > /dev/null
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "konstruktsio"\nexport/android/debug_keystore_pass = "konstruktsio"\n' "$SDK" "$JAVA_HOME" "$GITHUB_WORKSPACE/konstruktsio.jks" > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+
+      - name: Export
+        run: |
+          GODOT=~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64
+          chmod +x "$GODOT"
+          mkdir -p build/android build/windows build/linux
+          "$GODOT" --headless --import || true
+          "$GODOT" --headless --export-release "Linux" build/linux/Konstruktsio.x86_64
+          "$GODOT" --headless --export-release "Windows" build/windows/Konstruktsio.exe
+          "$GODOT" --headless --export-release "Android" build/android/Konstruktsio.apk
+          test -f build/linux/Konstruktsio.x86_64
+          test -f build/windows/Konstruktsio.exe
+          test -f build/android/Konstruktsio.apk
+
+      - name: Package
+        run: |
+          VER=${{ steps.ver.outputs.version }}
+          mkdir -p dist
+          chmod +x build/linux/Konstruktsio.x86_64
+          (cd build/linux && zip -q -X "../../dist/Konstruktsio-$VER-linux.zip" Konstruktsio.x86_64)
+          (cd build/windows && zip -q "../../dist/Konstruktsio-$VER-windows.zip" Konstruktsio.exe)
+          cp build/android/Konstruktsio.apk "dist/Konstruktsio-$VER.apk"
+          ls -la dist
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=${{ steps.ver.outputs.version }}
+          gh release create "v$VER" dist/* --title "Конструкцио $VER" --notes "Конструкцио $VER" --target "$GITHUB_SHA"
