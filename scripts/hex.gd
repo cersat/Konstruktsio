@@ -77,3 +77,23 @@ static func transform_mask(m: int, flipped: bool, rot: int) -> int:
 		if m & (1 << s):
 			out |= 1 << transform_dir(s, flipped, rot)
 	return out
+
+static func distance(a: Vector2i, b: Vector2i) -> int:
+	var d := a - b
+	return (absi(d.x) + absi(d.y) + absi(d.x + d.y)) / 2
+
+# Клетки отрезка от a до b включительно, соседние друг с другом.
+static func line(a: Vector2i, b: Vector2i) -> Array:
+	var n := distance(a, b)
+	var out := [a]
+	if n == 0:
+		return out
+	# Небольшой сдвиг, чтобы точки на границе клеток округлялись одинаково.
+	var aq := a.x + 0.000001
+	var ar := a.y + 0.000002
+	for i in range(1, n + 1):
+		var k := float(i) / n
+		var c := cube_round(lerpf(aq, b.x + 0.000001, k), lerpf(ar, b.y + 0.000002, k))
+		if c != out[out.size() - 1]:
+			out.append(c)
+	return out

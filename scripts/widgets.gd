@@ -118,3 +118,76 @@ static func hbox(children: Array, sep: int = 8) -> HBoxContainer:
 	for c in children:
 		h.add_child(c)
 	return h
+
+# Ловит нажатие поверх поля ввода в прокручиваемом списке.
+# Свайп уходит в ScrollContainer и прокручивает список, поле открывается только по тапу.
+class TapCatcher extends Control:
+	const TAP_DIST := 16.0
+	var edit: LineEdit
+	var _down := false
+	var _pos := Vector2.ZERO
+	var _scrolled := false
+	func _init(le: LineEdit) -> void:
+		edit = le
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+	func _gui_input(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.pressed:
+				_down = true
+				_scrolled = false
+				_pos = ev.position
+			elif _down:
+				_down = false
+				if not _scrolled and ev.position.distance_to(_pos) <= TAP_DIST:
+					Widgets.begin_edit(edit)
+		elif ev is InputEventMouseMotion and _down and ev.position.distance_to(_pos) > TAP_DIST:
+			_scrolled = true
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_SCROLL_BEGIN:
+			_scrolled = true
+
+static func tap_edit(le: LineEdit) -> void:
+	if le.has_meta("tap_catcher"):
+		return
+	var tc := TapCatcher.new(le)
+	le.add_child(tc)
+	le.set_meta("tap_catcher", tc)
+	le.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	le.focus_mode = Control.FOCUS_NONE
+	var done := func(_x = null):
+		if not is_instance_valid(le) or le.has_focus():
+			return
+		le.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		le.focus_mode = Control.FOCUS_NONE
+		tc.visible = true
+	le.focus_exited.connect(done)
+	le.editing_toggled.connect(func(on: bool):
+		if not on:
+			le.release_focus()
+			done.call())
+
+static func begin_edit(le: LineEdit) -> void:
+	var tc: Control = le.get_meta("tap_catcher", null)
+	le.mouse_filter = Control.MOUSE_FILTER_STOP
+	le.focus_mode = Control.FOCUS_ALL
+	if tc != null:
+		tc.visible = false
+	le.grab_focus()
+	le.edit()
+	le.caret_column = le.text.length()
+
+# Настраивает содержимое прокручиваемого списка под касания: кнопки пропускают свайп
+# в ScrollContainer (нажатие при этом отменяется), поля ввода открываются только по тапу.
+static func touch_scroll(node: Node) -> void:
+	for c in node.get_children():
+		if c is TapCatcher:
+			continue
+		if c is LineEdit:
+			tap_edit(c)
+			continue
+		if c is SidesControl:
+			continue
+		if c is Control and c.mouse_filter == Control.MOUSE_FILTER_STOP and not c is ScrollContainer:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+		touch_scroll(c)

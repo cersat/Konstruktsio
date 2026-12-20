@@ -108,6 +108,7 @@ func _fill() -> void:
 		var del := G.button("", "trash", func(): _delete(id, nm))
 		del.tooltip_text = G.t("delete")
 		_list.add_child(Widgets.hbox([open, when, ren, del], 10))
+	Widgets.touch_scroll(_list)
 
 func _new_map() -> void:
 	var n := G.list_json(G.MAPS_DIR).size() + 1

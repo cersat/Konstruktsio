@@ -72,7 +72,8 @@ jobs:
           chmod +x "$GODOT"
           mkdir -p build/android build/windows build/linux
           "$GODOT" --headless --import || true
-          "$GODOT" --headless res://tests/test_sim.tscn
+          timeout 300 "$GODOT" --headless res://tests/test_sim.tscn
+          timeout 300 "$GODOT" --headless res://tests/test_ui.tscn
           "$GODOT" --headless --export-release "Linux" build/linux/Konstruktsio.x86_64
           "$GODOT" --headless --export-release "Windows" build/windows/Konstruktsio.exe
           "$GODOT" --headless --install-android-build-template --export-release "Android" build/android/Konstruktsio.apk

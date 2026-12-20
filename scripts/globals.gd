@@ -122,6 +122,17 @@ const STR := {
 	"saved_at": ["Изменена %s", "Changed %s"],
 	"confirm_delete": ["Удалить «%s»?", "Delete \"%s\"?"],
 	"yes": ["Да", "Yes"],
+	"draw_mode": ["Рисование", "Draw"],
+	"draw_on": ["Рисование: проведи по полю, камера двигается двумя пальцами", "Draw: swipe across the field, move the camera with two fingers"],
+	"draw_hint": ["Режим рисования: проведи по полю, чтобы ставить выбранный блок в каждую клетку. Камера двигается двумя пальцами", "Draw mode: swipe across the field to put the selected block in every cell. Move the camera with two fingers"],
+	"schem_settings": ["Настройки схемы", "Schematic settings"],
+	"schem_no_signals": ["В этой схеме нет сигналов", "This schematic has no signals"],
+	"fresh_signal": ["Всегда создавать новый при вставке", "Always create a new one when placing"],
+	"template": ["Шаблон имени", "Name template"],
+	"template_hint": ["Сигналы схемы можно переименовать. Отмеченные сигналы при вставке схемы всегда создаются новыми, имя берётся из шаблона: {name} заменяется именем сигнала в схеме, {n} заменяется наименьшим номером, при котором такого имени на карте ещё нет.", "You can rename the schematic's signals. Checked signals are always created anew when the schematic is placed, with a name from the template: {name} becomes the signal's name in the schematic, {n} becomes the smallest number that gives a name not yet on the map."],
+	"template_example": ["Сейчас получится: %s", "Would be: %s"],
+	"fresh_new": ["новый: %s", "new: %s"],
+	"saved": ["Сохранено", "Saved"],
 	"sim_hint": ["Симуляция: нажимай кнопки на поле", "Simulation: press buttons on the field"],
 }
 

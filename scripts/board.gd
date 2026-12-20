@@ -4,6 +4,8 @@ signal tapped(cell: Vector2i)
 signal select_drag(a: Vector2i, b: Vector2i, done: bool)
 signal hover_moved(cell: Vector2i)
 signal button_press(cell: Vector2i, down: bool)
+# Рисование протяжкой: phase 0 начало, 1 движение, 2 конец.
+signal paint(cell: Vector2i, phase: int)
 
 const TAP_DIST := 12.0
 const ZOOM_MIN := 0.3
@@ -22,7 +24,7 @@ var _pinch_center := Vector2.ZERO
 var _press := false
 var _press_pos := Vector2.ZERO
 var _last_pos := Vector2.ZERO
-var _drag := ""	# "", "pan", "select"
+var _drag := ""	# "", "pan", "select", "paint"
 var _pan_btn := false
 var _sel_start := Vector2i.ZERO
 var _held_btn = null
@@ -134,6 +136,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 					_held_btn = null
 				elif _drag == "select":
 					select_drag.emit(_sel_start, cell, true)
+				elif _drag == "paint":
+					paint.emit(cell, 2)
 				elif _drag == "":
 					tapped.emit(cell)
 				_drag = ""
@@ -155,12 +159,17 @@ func _unhandled_input(ev: InputEvent) -> void:
 			if ed.mode == "edit" and ed.tool == "select" and ed.paste.is_empty():
 				_drag = "select"
 				_sel_start = Hex.from_pixel(to_world(_press_pos))
+			elif ed.mode == "edit" and ed.draw_mode and ed.paste.is_empty():
+				_drag = "paint"
+				paint.emit(Hex.from_pixel(to_world(_press_pos)), 0)
 			else:
 				_drag = "pan"
 		if _drag == "pan":
 			_pan(_last_pos, mm.position)
 		elif _drag == "select":
 			select_drag.emit(_sel_start, cell, false)
+		elif _drag == "paint":
+			paint.emit(cell, 1)
 		_last_pos = mm.position
 
 func _cancel_single() -> void:
@@ -169,6 +178,8 @@ func _cancel_single() -> void:
 		_held_btn = null
 	if _drag == "select":
 		select_drag.emit(_sel_start, _sel_start, true)
+	elif _drag == "paint":
+		paint.emit(Hex.from_pixel(to_world(_last_pos)), 2)
 	_press = false
 	_drag = ""
 

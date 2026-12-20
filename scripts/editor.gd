@@ -7,6 +7,7 @@ var map: MapData
 var sim: Sim = null
 var mode := "edit"	# edit, sim
 var tool := "select"
+var draw_mode := false
 var paused := false
 var speed_i := 2
 var _acc := 0.0
@@ -22,6 +23,9 @@ var paste_rot := 0
 var _paste_map := {}
 
 var _undo: Array = []
+var _paint_last := Vector2i.ZERO
+var _paint_before := {}
+var _paint_count := 0
 var _dirty := false
 var _dirty_t := 0.0
 
@@ -37,6 +41,8 @@ var _step_btn: Button
 var _speed_ob: OptionButton
 var _signals_btn: Button
 var _schem_btn: Button
+var _draw_btn: Button
+var _tool_label: Label
 var _palette: PanelContainer
 var _tool_btns := {}
 var _sel_bar: PanelContainer
@@ -65,6 +71,7 @@ func _ready() -> void:
 	board.select_drag.connect(_on_select_drag)
 	board.hover_moved.connect(_on_hover)
 	board.button_press.connect(_on_button_press)
+	board.paint.connect(_on_paint)
 	_build_ui()
 	_center_camera()
 	_update_ui()
@@ -113,6 +120,15 @@ func _build_ui() -> void:
 	tb.add_child(_signals_btn)
 	_schem_btn = G.button(G.t("schematics"), "schematics", func(): _open_side("schematics"))
 	tb.add_child(_schem_btn)
+	_draw_btn = G.button(G.t("draw_mode"), "brush")
+	_draw_btn.toggle_mode = true
+	_draw_btn.tooltip_text = G.t("draw_hint")
+	_draw_btn.toggled.connect(func(on: bool):
+		draw_mode = on
+		G.play("click")
+		if on:
+			toast(G.t("draw_on")))
+	tb.add_child(_draw_btn)
 	_speed_ob = OptionButton.new()
 	_speed_ob.custom_minimum_size = Vector2(0, 52)
 	for s in SPEEDS:
@@ -135,10 +151,20 @@ func _build_ui() -> void:
 	_palette.offset_bottom = -8
 	_palette.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	ui.add_child(_palette)
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 12)
+	_palette.add_child(prow)
 	var ps := ScrollContainer.new()
 	ps.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	ps.custom_minimum_size = Vector2(0, 76)
-	_palette.add_child(ps)
+	ps.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prow.add_child(ps)
+	_tool_label = G.label("", 20, G.ACCENT)
+	_tool_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tool_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_tool_label.custom_minimum_size = Vector2(150, 0)
+	_tool_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	prow.add_child(_tool_label)
 	var pb := HBoxContainer.new()
 	pb.add_theme_constant_override("separation", 6)
 	ps.add_child(pb)
@@ -164,6 +190,8 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_tool.bind(t))
 		pb.add_child(b)
 		_tool_btns[t] = b
+	Widgets.touch_scroll(pb)
+	_update_tool_label()
 
 	_sel_bar = _bar([
 		G.button(G.t("copy_schem"), "copy", _ask_save_schematic),
@@ -242,6 +270,7 @@ func _update_ui() -> void:
 	_undo_btn.disabled = _undo.is_empty()
 	_signals_btn.visible = not sim_on
 	_schem_btn.visible = not sim_on
+	_draw_btn.visible = not sim_on
 	_speed_ob.visible = sim_on
 	_step_btn.visible = sim_on
 	_pause_btn.visible = sim_on
@@ -261,12 +290,26 @@ func toast(text: String) -> void:
 
 func _set_tool(t: String) -> void:
 	tool = t
+	_update_tool_label()
 	G.play("click")
+
+static func tool_name(t: String) -> String:
+	if t == "select":
+		return G.t("tool_select")
+	if t == "erase":
+		return G.t("tool_erase")
+	return G.t(t)
+
+func _update_tool_label() -> void:
+	_tool_label.text = tool_name(tool)
 
 # ---------- изменения карты ----------
 
 func push_undo() -> void:
-	_undo.append(map.to_dict())
+	_push_undo_state(map.to_dict())
+
+func _push_undo_state(d: Dictionary) -> void:
+	_undo.append(d)
 	if _undo.size() > UNDO_MAX:
 		_undo.pop_front()
 	_undo_btn.disabled = false
@@ -398,6 +441,32 @@ func _on_select_drag(a: Vector2i, b: Vector2i, done: bool) -> void:
 		_update_ui()
 	board.refresh()
 
+# Рисование протяжкой: блок выбранного инструмента ставится в каждую пустую клетку по пути,
+# ластик стирает. Вся протяжка отменяется одним Ctrl+Z.
+func _on_paint(cell: Vector2i, phase: int) -> void:
+	if mode != "edit" or not paste.is_empty():
+		return
+	var cells := [cell]
+	if phase == 0:
+		_paint_before = map.to_dict()
+		_paint_count = 0
+	else:
+		cells = Hex.line(_paint_last, cell)
+	_paint_last = cell
+	var n := map.paint(cells, tool)
+	if n > 0:
+		_paint_count += n
+		if inspected != null and not map.blocks.has(inspected):
+			_close_side()
+		G.play("erase" if tool == "erase" else "place")
+		board.refresh()
+	if phase == 2:
+		if _paint_count > 0:
+			_push_undo_state(_paint_before)
+			changed()
+		_paint_before = {}
+		_update_ui()
+
 func _clear_sel() -> void:
 	has_sel = false
 	board.refresh()
@@ -481,6 +550,7 @@ func _refresh_side() -> void:
 			_build_signals()
 		"schematics":
 			_build_schematics()
+	Widgets.touch_scroll(_side_box)
 	await get_tree().process_frame
 	_side_scroll.scroll_vertical = scroll
 
@@ -684,6 +754,8 @@ func _build_schematics() -> void:
 		le.focus_exited.connect(commit)
 		_side_box.add_child(le)
 		var place := G.button(G.t("place"), "check", func(): _start_paste(sid))
+		var gear := G.button("", "gear", func(): _open_schem_settings(sid))
+		gear.tooltip_text = G.t("schem_settings")
 		var exp := G.button("", "export", func(): _export_schematic(sid))
 		exp.tooltip_text = G.t("export")
 		var del := G.button("", "trash", func():
@@ -692,7 +764,7 @@ func _build_schematics() -> void:
 				_refresh_side()))
 		del.tooltip_text = G.t("delete")
 		place.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_side_box.add_child(Widgets.hbox([place, exp, del]))
+		_side_box.add_child(Widgets.hbox([place, gear, exp, del]))
 
 func _ask_save_schematic() -> void:
 	var probe := map.extract(sel_a, sel_b, "")
@@ -714,7 +786,7 @@ func _ask_save_schematic() -> void:
 		G.play("place")
 		if _side_kind == "schematics":
 			_refresh_side())
-	le.grab_focus()
+	Widgets.begin_edit(le)
 	le.select_all()
 
 func _start_paste(sid: String) -> void:
@@ -724,7 +796,11 @@ func _start_paste(sid: String) -> void:
 		return
 	_close_side()
 	has_sel = false
-	if d["signals"].is_empty():
+	var asked := 0
+	for s in d["signals"]:
+		if not s["fresh"]:
+			asked += 1
+	if asked == 0:
 		_begin_paste(d, {})
 		return
 	var mapping := {}
@@ -732,6 +808,15 @@ func _start_paste(sid: String) -> void:
 	rows[0].autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rows[0].custom_minimum_size = Vector2(420, 0)
 	for s in d["signals"]:
+		if s["fresh"]:
+			var nl := G.label(s["name"], 18)
+			nl.custom_minimum_size = Vector2(150, 0)
+			nl.clip_text = true
+			var fl := G.label(G.t("fresh_new") % map.template_name(s["template"], s["name"]), 16, G.TEXT_DIM)
+			fl.clip_text = true
+			fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rows.append(Widgets.hbox([nl, fl]))
+			continue
 		var pre := -2
 		for ms in map.signals:
 			if ms["name"] == s["name"]:
@@ -778,6 +863,69 @@ func _paste_cancel() -> void:
 	paste = {}
 	board.refresh()
 	_update_ui()
+
+func _open_schem_settings(sid: String) -> void:
+	var path := G.SCHEM_DIR + "/" + sid + ".json"
+	var d := MapData.clean_schematic(G.read_json(path))
+	if d.is_empty():
+		toast(G.t("import_fail"))
+		return
+	if d["signals"].is_empty():
+		toast(G.t("schem_no_signals"))
+		return
+	var rows := []
+	var hint := G.label(G.t("template_hint"), 16, G.TEXT_DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(460, 0)
+	rows.append(hint)
+	var edits := []
+	for s in d["signals"]:
+		rows.append(HSeparator.new())
+		var name_le := LineEdit.new()
+		name_le.text = s["name"]
+		name_le.custom_minimum_size = Vector2(0, 46)
+		name_le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows.append(name_le)
+		var tpl_le := LineEdit.new()
+		tpl_le.text = s["template"]
+		tpl_le.placeholder_text = MapData.DEFAULT_TEMPLATE
+		tpl_le.custom_minimum_size = Vector2(0, 46)
+		tpl_le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tpl_le.editable = s["fresh"]
+		var example := G.label("", 15, G.TEXT_DIM)
+		example.clip_text = true
+		example.custom_minimum_size = Vector2(300, 0)
+		var upd := func(_x = null):
+			var nm := name_le.text.strip_edges()
+			if nm == "":
+				nm = s["name"]
+			example.text = G.t("template_example") % map.template_name(tpl_le.text, nm)
+			example.visible = tpl_le.editable
+		tpl_le.text_changed.connect(upd)
+		name_le.text_changed.connect(upd)
+		var chk := Widgets.check(G.t("fresh_signal"), s["fresh"], func(on: bool):
+			tpl_le.editable = on
+			upd.call())
+		rows.append(chk)
+		var tl := G.label(G.t("template"), 16, G.TEXT_DIM)
+		rows.append(Widgets.hbox([tl, tpl_le]))
+		rows.append(example)
+		upd.call()
+		edits.append([s["id"], name_le, chk, tpl_le])
+	_modal_open(G.t("schem_settings") + ": " + d["name"], rows, G.t("save"), func():
+		for e in edits:
+			for s in d["signals"]:
+				if s["id"] != e[0]:
+					continue
+				var nm: String = e[1].text.strip_edges()
+				if nm != "":
+					s["name"] = nm
+				s["fresh"] = e[2].button_pressed
+				var tp: String = e[3].text.strip_edges()
+				s["template"] = tp if tp != "" else MapData.DEFAULT_TEMPLATE
+		G.write_json(path, d)
+		toast(G.t("saved"))
+		G.play("place"))
 
 func _export_schematic(sid: String) -> void:
 	var d = G.read_json(G.SCHEM_DIR + "/" + sid + ".json")
@@ -837,6 +985,7 @@ func _modal_open(title: String, content: Array, ok_text: String, ok_cb: Callable
 	var h := Widgets.hbox([ok, cancel])
 	h.alignment = BoxContainer.ALIGNMENT_END
 	v.add_child(h)
+	Widgets.touch_scroll(v)
 	await get_tree().process_frame
 	var vp := ui.get_viewport_rect().size
 	sc.custom_minimum_size = Vector2(v.get_combined_minimum_size().x, minf(v.get_combined_minimum_size().y, vp.y - 80))
